@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard ITSM</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f3f5f8; color: #1d2430; }
+    header { background: #16324f; color: #fff; padding: 20px 24px; }
+    header h1 { margin: 0; font-size: 22px; }
+    header p { margin: 4px 0 0; color: #c5d3e3; font-size: 14px; }
+    main { max-width: 1100px; margin: 0 auto; padding: 20px 16px; }
+
+    .cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+    .paineis { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; margin-top: 16px; }
+    .cartao, .painel { background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08); }
+    .painel { min-width: 0; }
+    .largo { grid-column: 1 / -1; }
+
+    .cartao h2, .painel h2 { margin: 0; font-size: 15px; }
+    .numero { font-size: 36px; font-weight: 600; margin: 8px 0 2px; }
+    .detalhe { color: #5f6b7a; font-size: 13px; margin: 4px 0 14px; }
+    .cartao .detalhe { margin-bottom: 0; }
+
+    /* Barras horizontais */
+    .linha { display: grid; grid-template-columns: 150px 1fr 40px; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; }
+    .barra { height: 16px; background: #257de0; border-radius: 0 4px 4px 0; }
+    .valor { text-align: right; font-weight: 600; }
+
+    /* Colunas (chamados por mês) */
+    .colunas { display: flex; align-items: flex-end; gap: 8px; height: 220px; overflow-x: auto; }
+    .coluna { flex: 1; min-width: 52px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; font-size: 12px; }
+    .coluna .barra { width: 24px; border-radius: 4px 4px 0 0; margin: 4px 0 6px; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e5e9ef; }
+    th { color: #5f6b7a; font-weight: 600; }
+    .media { display: flex; align-items: center; gap: 10px; }
+    .media .trilho { flex: 1; max-width: 360px; }
+    .media .barra { height: 10px; }
+
+    #aviso { margin: 0 0 16px; }
+    #aviso:empty { display: none; }
+
+    @media (max-width: 520px) {
+      .paineis { grid-template-columns: 1fr; }
+      .linha { grid-template-columns: 105px 1fr 34px; }
+      .media .trilho { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Dashboard ITSM</h1>
+    <p>Indicadores dos chamados carregados no banco de destino</p>
+  </header>
+
+  <main>
+    <p id="aviso">Carregando...</p>
+
+    <section class="cartoes">
+      <div class="cartao">
+        <h2>Total de chamados</h2>
+        <div class="numero" id="total">-</div>
+        <p class="detalhe">Todos os status</p>
+      </div>
+      <div class="cartao">
+        <h2>Tempo médio de resolução</h2>
+        <div class="numero" id="tempo">-</div>
+        <p class="detalhe" id="tempo-detalhe"></p>
+      </div>
+      <div class="cartao">
+        <h2>Chamados com SLA estourado</h2>
+        <div class="numero" id="sla">-</div>
+        <p class="detalhe" id="sla-detalhe"></p>
+      </div>
+    </section>
+
+    <section class="paineis">
+      <div class="painel largo">
+        <h2>Chamados por mês</h2>
+        <p class="detalhe">Pela data de criação</p>
+        <div class="colunas" id="por-mes"></div>
+      </div>
+      <div class="painel">
+        <h2>Chamados por status</h2>
+        <p class="detalhe">Status atual</p>
+        <div id="por-status"></div>
+      </div>
+      <div class="painel">
+        <h2>Chamados por prioridade</h2>
+        <p class="detalhe">Da mais crítica para a mais baixa</p>
+        <div id="por-prioridade"></div>
+      </div>
+      <div class="painel">
+        <h2>Chamados por fila</h2>
+        <p class="detalhe">Fila atual</p>
+        <div id="por-fila"></div>
+      </div>
+      <div class="painel">
+        <h2>Chamados por analista</h2>
+        <p class="detalhe">Analista atual</p>
+        <div id="por-analista"></div>
+      </div>
+      <div class="painel largo">
+        <h2>Média de satisfação por analista (CSAT)</h2>
+        <p class="detalhe">Notas de 1 a 5. Com poucas avaliações, a média é menos confiável.</p>
+        <table>
+          <thead>
+            <tr><th>Analista</th><th>Média</th><th>Avaliações</th></tr>
+          </thead>
+          <tbody id="csat"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Tradução dos valores gravados no banco
+    const NOMES = {
+      OPEN: "Aberto", IN_PROGRESS: "Em andamento", PENDING: "Pendente",
+      RESOLVED: "Resolvido", CLOSED: "Fechado", CANCELLED: "Cancelado",
+      CRITICAL: "Crítica", HIGH: "Alta", MEDIUM: "Média", LOW: "Baixa"
+    };
+
+    function formatar(numero, casas = 0) {
+      return numero.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+    }
+
+    function escrever(id, texto) {
+      document.getElementById(id).textContent = texto;
+    }
+
+    // Cria um elemento HTML. textContent evita que dados do banco sejam lidos como HTML.
+    function criar(tag, classe, texto = "") {
+      const elemento = document.createElement(tag);
+      elemento.className = classe;
+      elemento.textContent = texto;
+      return elemento;
+    }
+
+    function barrasHorizontais(id, dados) {
+      const maior = Math.max(...dados.map(d => d.qtd));
+      for (const d of dados) {
+        const nome = NOMES[d.nome] || d.nome;
+        const barra = criar("div", "barra");
+        barra.style.width = (100 * d.qtd / maior) + "%";
+        const trilho = criar("div", "trilho");
+        trilho.append(barra);
+
+        const linha = criar("div", "linha");
+        linha.title = nome + ": " + d.qtd + " chamados";
+        linha.append(criar("span", "rotulo", nome), trilho, criar("span", "valor", d.qtd));
+        document.getElementById(id).append(linha);
+      }
+    }
+
+    function colunasPorMes(dados) {
+      const maior = Math.max(...dados.map(d => d.qtd));
+      for (const d of dados) {
+        const [ano, mes] = d.mes.split("-");
+        const barra = criar("div", "barra");
+        barra.style.height = (150 * d.qtd / maior) + "px";
+
+        const coluna = criar("div", "coluna");
+        coluna.title = mes + "/" + ano + ": " + d.qtd + " chamados";
+        coluna.append(criar("span", "valor", d.qtd), barra, criar("span", "rotulo", mes + "/" + ano));
+        document.getElementById("por-mes").append(coluna);
+      }
+    }
+
+    function tabelaCsat(dados) {
+      for (const d of dados) {
+        const barra = criar("div", "barra");
+        barra.style.width = (100 * d.media / 5) + "%";
+        const trilho = criar("div", "trilho");
+        trilho.append(barra);
+
+        const media = criar("div", "media");
+        media.append(criar("span", "valor", formatar(d.media, 2)), trilho);
+        const celulaMedia = criar("td", "");
+        celulaMedia.append(media);
+
+        const linha = criar("tr", "");
+        linha.append(criar("td", "", d.nome), celulaMedia, criar("td", "", d.avaliacoes));
+        document.getElementById("csat").append(linha);
+      }
+    }
+
+    async function carregar() {
+      const resposta = await fetch("indicadores");
+      if (!resposta.ok) throw new Error("erro " + resposta.status);
+      const dados = await resposta.json();
+
+      escrever("total", formatar(dados.total[0].qtd));
+
+      const tempo = dados.tempo_resolucao[0];
+      if (tempo.horas !== null) {
+        escrever("tempo", formatar(tempo.horas, 1) + " h");
+        escrever("tempo-detalhe", "Média de " + tempo.qtd + " chamados com data de resolução");
+      }
+
+      const sla = dados.sla_estourado[0];
+      if (sla.avaliados > 0) {
+        escrever("sla", formatar(sla.estourados));
+        escrever("sla-detalhe", formatar(sla.percentual, 1) + "% dos " + sla.avaliados + " chamados com SLA");
+      }
+
+      colunasPorMes(dados.por_mes);
+      barrasHorizontais("por-status", dados.por_status);
+      barrasHorizontais("por-prioridade", dados.por_prioridade);
+      barrasHorizontais("por-fila", dados.por_fila);
+      barrasHorizontais("por-analista", dados.por_analista);
+      tabelaCsat(dados.csat_por_analista);
+
+      escrever("aviso", "");
+    }
+
+    carregar().catch(erro => {
+      escrever("aviso", "Não foi possível carregar os indicadores (" + erro.message + "). Aguarde alguns segundos e atualize a página.");
+    });
+  </script>
+</body>
+</html>
